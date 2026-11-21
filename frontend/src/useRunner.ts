@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, Language, RunMode, RunStatus, ServerMessage } from '@algoviz/shared';
+import type { AdaptPhase, AdaptResult, AdaptSource, ClientMessage, Language, ReasoningEffort, RunMode, RunStatus, ServerMessage } from '@algoviz/shared';
 import type { Player } from './player';
 
 export interface ConsoleLine {
@@ -8,6 +8,19 @@ export interface ConsoleLine {
 }
 
 const MAX_CONSOLE_CHARS = 200_000;
+const MAX_ADAPT_LOG = 400;
+
+export interface AdaptState {
+  phase: AdaptPhase;
+  detail: string;
+  attempt?: number;
+  maxAttempts?: number;
+  log: string[];
+  result: AdaptResult | null;
+  startedAt: number;
+}
+
+export const ADAPT_ACTIVE: AdaptPhase[] = ['preparing', 'fetching', 'adapting', 'testing', 'repairing'];
 
 export function useRunner(player: Player) {
   const wsRef = useRef<WebSocket | null>(null);
@@ -18,6 +31,7 @@ export function useRunner(player: Player) {
   const [eventCount, setEventCount] = useState(0);
   const [degraded, setDegraded] = useState(false);
   const [lastExit, setLastExit] = useState<{ code: number | null; durationMs: number } | null>(null);
+  const [adaptState, setAdaptState] = useState<AdaptState | null>(null);
 
   const appendConsole = useCallback((stream: ConsoleLine['stream'], text: string) => {
     setConsoleLines((prev) => {
@@ -45,6 +59,8 @@ export function useRunner(player: Player) {
       ws.onopen = () => setConnected(true);
       ws.onclose = () => {
         setConnected(false);
+        // Le backend annule l'adaptation quand la connexion tombe.
+        setAdaptState((a) => (a && ADAPT_ACTIVE.includes(a.phase) ? { ...a, phase: 'failed', detail: 'Connexion au backend perdue' } : a));
         if (!closed) retry = setTimeout(connect, 1500);
       };
       ws.onmessage = (e) => {
@@ -68,6 +84,24 @@ export function useRunner(player: Player) {
           case 'exit':
             setEventCount(msg.eventCount);
             setLastExit({ code: msg.code, durationMs: msg.durationMs });
+            break;
+          case 'adapt-status':
+            setAdaptState((a) =>
+              a && {
+                ...a,
+                phase: msg.phase,
+                detail: msg.detail ?? '',
+                attempt: msg.attempt ?? a.attempt,
+                maxAttempts: msg.maxAttempts ?? a.maxAttempts,
+                log: msg.phase === 'failed' && msg.detail ? [...a.log, `✗ ${msg.detail}`] : a.log,
+              },
+            );
+            break;
+          case 'adapt-log':
+            setAdaptState((a) => a && { ...a, log: [...a.log, ...msg.text.replace(/\n$/, '').split('\n')].slice(-MAX_ADAPT_LOG) });
+            break;
+          case 'adapt-result':
+            setAdaptState((a) => a && { ...a, result: msg.result });
             break;
         }
       };
@@ -98,8 +132,20 @@ export function useRunner(player: Player) {
     [player, send],
   );
 
+  const adapt = useCallback(
+    (source: AdaptSource, model: string | null, effort: ReasoningEffort | null) => {
+      setAdaptState({ phase: 'preparing', detail: 'Envoi de la demande', log: [], result: null, startedAt: Date.now() });
+      send({ type: 'adapt', source, model, effort });
+    },
+    [send],
+  );
+
   return {
     connected,
+    adaptState,
+    adapt,
+    cancelAdapt: () => send({ type: 'adapt-cancel' }),
+    resetAdapt: () => setAdaptState(null),
     status,
     statusDetail,
     consoleLines,

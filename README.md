@@ -32,6 +32,31 @@ Deux façons de visualiser :
 - **Instrumenté** (tous les langages) : le code appelle `viz.array`, `viz.swap`, `viz.compare`, `viz.graph`, `viz.point`… C'est la voie la plus expressive : le mathématicien choisit ce qui est intéressant à montrer. L'onglet « API viz » de l'interface liste toutes les fonctions.
 - **Auto-trace** (Python) : aucune modification du code. `sys.settrace` inspecte les variables à chaque ligne. Les listes de nombres deviennent des barres, les listes de listes des grilles, les scalaires des variables, et la ligne courante est surlignée.
 
+## Adapter un projet avec Claude
+
+Le bouton **✨ Adapter un projet** importe un repo git (`https://…`, `git@hôte:chemin` ou `owner/repo`) ou une archive `.zip`, et Claude le réécrit automatiquement en programme AlgoViz : un seul fichier, une entrée d'exemple intégrée, des appels `viz` sur les étapes intéressantes. Déposer un `.zip` sur l'éditeur ouvre aussi ce dialogue.
+
+Configuration : copier `.env.example` en `.env` et renseigner **`CLAUDE_CODE_OAUTH_TOKEN`** (abonnement Claude Pro/Max, obtenu avec `claude setup-token`) ou `ANTHROPIC_API_KEY`. Le dialogue liste les modèles disponibles pour le compte et leurs niveaux d'effort ; le choix est mémorisé dans le navigateur.
+
+Déroulement :
+
+1. **Récupération.** Un repo git est cloné sur la machine du backend (`--depth 1`, sans sous-modules ni hooks) : les repos privés passent par les identifiants git déjà configurés. Un zip est extrait dans le conteneur de l'adaptateur.
+2. **Adaptation.** Claude Code (`claude -p`, image `adapter/`) lit le projet et les consignes [`adapter/GUIDE.md`](adapter/GUIDE.md), les bibliothèques `viz` et les exemples, puis écrit `main.<ext>` et un titre/résumé.
+3. **Test.** AlgoViz exécute le programme dans le runner isolé du langage (60 s max) : il doit compiler, se terminer avec le code 0 et émettre des événements viz.
+4. **Correction.** Sinon, l'erreur (compilation, plantage, durée, aucun événement…) est renvoyée dans la même session Claude, jusqu'à 3 essais. Le code est ensuite ouvert dans l'éditeur, testé ou non.
+
+Sécurité : l'agent n'a que des outils de fichiers (`Read`, `Glob`, `Grep`, `Write`, `Edit`), sans shell ni accès web. Un repo piégé ne peut donc pas lui faire lire le token puis l'envoyer ailleurs. Le token est transmis au conteneur par l'environnement (jamais sur la ligne de commande) et le conteneur est supprimé à la fin. Le code produit, lui, ne s'exécute que dans les runners sans réseau.
+
+Chaque adaptation est **enregistrée automatiquement** dans *Mes projets* (en tête de la liste des exemples), réussie ou non.
+
+Limites : les projets qui reposent sur des dépendances externes (numpy, crates, paquets npm) sont réécrits en bibliothèque standard, et les très gros projets sont résumés à leur algorithme central.
+
+## Mes projets
+
+**💾 Enregistrer** (ou `Ctrl/⌘ + S`) garde le code de l'éditeur dans *Mes projets* : la première fois, l'app demande un nom, ensuite elle met à jour le projet ouvert. Le bouton affiche « ✓ Enregistré » quand il n'y a rien de neuf, et l'app prévient avant d'abandonner des modifications non enregistrées. 🗑 supprime le projet ouvert.
+
+Les projets sont des fichiers JSON dans `projects/`, versionnés avec le reste du dépôt (emplacement modifiable avec `ALGOVIZ_PROJECTS_DIR`).
+
 ## Contrôles
 
 | Contrôle | Effet |
@@ -65,7 +90,9 @@ Les images sont étiquetées par un hash du dossier `runners/<lang>/` : modifier
 
 ```
 shared/    protocole (types des événements) + reducer, utilisés par le backend ET le frontend
-backend/   serveur Express + WebSocket, pilotage de Docker (src/session.ts, src/docker.ts)
+backend/   serveur Express + WebSocket, pilotage de Docker (src/session.ts, src/docker.ts),
+           adaptation par IA (src/adapt.ts, src/claude.ts)
+adapter/   image Claude Code de l'adaptateur + consignes données à l'agent (GUIDE.md)
 frontend/  React + Vite + CodeMirror ; player.ts (relecture), components/ (vues)
 runners/   un dossier par langage : Dockerfile, run.sh, bibliothèque viz
 ```

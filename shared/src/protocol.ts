@@ -130,7 +130,66 @@ export type ClientMessage =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'stop' }
-  | { type: 'viz'; enabled: boolean };
+  | { type: 'viz'; enabled: boolean }
+  | { type: 'adapt'; source: AdaptSource; model?: string | null; effort?: ReasoningEffort | null }
+  | { type: 'adapt-cancel' };
+
+/* ------------------------------ Adaptation par IA ------------------------------ */
+
+export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+/** Projet à adapter : un repo git, ou un zip envoyé au préalable par POST /api/uploads. */
+export type AdaptSource = { kind: 'git'; url: string } | { kind: 'upload'; id: string; name?: string };
+
+export type AdaptPhase = 'preparing' | 'fetching' | 'adapting' | 'testing' | 'repairing' | 'done' | 'failed' | 'cancelled';
+
+export interface AiModel {
+  value: string;
+  label: string;
+  description?: string;
+  /** Niveaux d'effort acceptés ([] = le modèle n'en prend pas). */
+  efforts: ReasoningEffort[];
+}
+
+/** Réponse de GET /api/ai. */
+export interface AiStatus {
+  configured: boolean;
+  /** subscription = CLAUDE_CODE_OAUTH_TOKEN (abonnement Pro/Max), api = ANTHROPIC_API_KEY. */
+  billing: 'subscription' | 'api' | null;
+  models: AiModel[];
+  defaultModel: string | null;
+  defaultEffort: ReasoningEffort | null;
+  error?: string;
+}
+
+/** Projet enregistré (dossier projects/ du backend). */
+export interface Project {
+  id: string;
+  title: string;
+  language: Language;
+  code: string;
+  summary: string;
+  /** D'où vient le projet (URL du repo, nom du zip…), vide si saisi à la main. */
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export type ProjectSummary = Omit<Project, 'code'>;
+
+export interface AdaptResult {
+  /** Projet sous lequel le résultat a été enregistré automatiquement (null si l'enregistrement a échoué). */
+  projectId: string | null;
+  /** false = le programme ne passe toujours pas le test après toutes les tentatives (code livré quand même). */
+  ok: boolean;
+  language: Language;
+  code: string;
+  title: string;
+  summary: string;
+  attempts: number;
+  durationMs: number;
+  costUsd: number | null;
+}
 
 export type RunStatus = 'idle' | 'building' | 'compiling' | 'running' | 'paused' | 'exited' | 'error';
 
@@ -139,7 +198,10 @@ export type ServerMessage =
   | { type: 'events'; events: VizEvent[] }
   | { type: 'output'; stream: 'stdout' | 'stderr' | 'system'; text: string }
   | { type: 'stats'; eventCount: number; degraded: boolean }
-  | { type: 'exit'; code: number | null; durationMs: number; eventCount: number };
+  | { type: 'exit'; code: number | null; durationMs: number; eventCount: number }
+  | { type: 'adapt-status'; phase: AdaptPhase; detail?: string; attempt?: number; maxAttempts?: number }
+  | { type: 'adapt-log'; text: string }
+  | { type: 'adapt-result'; result: AdaptResult };
 
 export interface LanguageInfo {
   id: Language;

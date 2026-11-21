@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Language, LanguageInfo, RunMode } from '@algoviz/shared';
+import type { AdaptResult, Language, LanguageInfo, Project, ProjectSummary, RunMode } from '@algoviz/shared';
 import { API, API_INTRO } from './apiHelp';
+import { AdaptDialog } from './components/AdaptDialog';
 import { Editor } from './components/Editor';
 import { VizPanel } from './components/VizPanel';
 import { defaultExample, EXAMPLES } from './examples';
 import { Player } from './player';
-import { useRunner } from './useRunner';
+import { ADAPT_ACTIVE, useRunner } from './useRunner';
 
 const FALLBACK_LANGS: LanguageInfo[] = [
   { id: 'python', label: 'Python 3.12', extensions: ['py'], autoTrace: true },
@@ -44,6 +45,12 @@ export function App() {
   const [vizEnabled, setVizEnabled] = useState(true);
   const [tab, setTab] = useState<'console' | 'api'>('console');
   const [dragOver, setDragOver] = useState(false);
+  const [adaptOpen, setAdaptOpen] = useState(false);
+  const [adaptFile, setAdaptFile] = useState<File | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  /** Projet enregistré ouvert dans l'éditeur, avec le contenu tel qu'enregistré (pour savoir s'il y a des modifications). */
+  const [current, setCurrent] = useState<{ id: string; title: string; code: string; language: Language } | null>(null);
+  const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const consoleEnd = useRef<HTMLDivElement>(null);
 
@@ -58,12 +65,83 @@ export function App() {
     consoleEnd.current?.scrollIntoView({ block: 'nearest' });
   }, [runner.consoleLines]);
 
+  const refreshProjects = useCallback(() => {
+    fetch('/api/projects')
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setProjects)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (runner.connected) refreshProjects();
+  }, [runner.connected, refreshProjects]);
+
+  const dirty = !!current && (code !== current.code || language !== current.language);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const confirmDiscard = () => !dirty || confirm(`Les modifications de « ${current!.title} » ne sont pas enregistrées. Les abandonner ?`);
+
+  const openProject = async (id: string) => {
+    const r = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+    if (!r.ok) {
+      alert('Projet introuvable.');
+      refreshProjects();
+      return;
+    }
+    const p = (await r.json()) as Project;
+    setExampleId(`p:${p.id}`);
+    setLanguage(p.language);
+    setMode('manual');
+    setCode(p.code);
+    setCurrent({ id: p.id, title: p.title, code: p.code, language: p.language });
+  };
+
+  const save = useCallback(async () => {
+    if (saving) return;
+    let title = '';
+    if (!current) {
+      const ex = EXAMPLES.find((e) => e.id === exampleId);
+      title = prompt('Nom du projet :', ex ? `${ex.title} (modifié)` : 'Sans titre')?.trim() ?? '';
+      if (!title) return;
+    }
+    setSaving(true);
+    try {
+      const res = current
+        ? await fetchJson(`/api/projects/${encodeURIComponent(current.id)}`, 'PUT', { code, language })
+        : await fetchJson('/api/projects', 'POST', { title, code, language });
+      const j = (await res.json()) as Project & { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      setCurrent({ id: j.id, title: j.title, code: j.code, language: j.language });
+      setExampleId(`p:${j.id}`);
+      refreshProjects();
+    } catch (e) {
+      alert(`Enregistrement impossible : ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, current, code, language, exampleId, refreshProjects]);
+
+  const removeProject = async () => {
+    if (!current || !confirm(`Supprimer définitivement le projet « ${current.title} » ?`)) return;
+    const r = await fetch(`/api/projects/${encodeURIComponent(current.id)}`, { method: 'DELETE' });
+    if (!r.ok && r.status !== 404) return alert('Suppression impossible.');
+    setCurrent(null);
+    setExampleId('');
+    refreshProjects();
+  };
+
   const langInfo = langs.find((l) => l.id === language);
   const active = ['building', 'compiling', 'running', 'paused'].includes(runner.status);
 
   const loadExample = (id: string) => {
+    if (!confirmDiscard()) return;
+    if (id.startsWith('p:')) return void openProject(id.slice(2));
     const ex = EXAMPLES.find((e) => e.id === id);
     if (!ex) return;
+    setCurrent(null);
     setExampleId(id);
     setLanguage(ex.language);
     setMode(ex.mode);
@@ -71,6 +149,8 @@ export function App() {
   };
 
   const changeLanguage = (l: Language) => {
+    // Dans un projet enregistré, changer de langage garde le code (pour le corriger) ; sinon on charge l'exemple du langage.
+    if (current) return setLanguage(l);
     setLanguage(l);
     const ex = defaultExample(l);
     setExampleId(ex.id);
@@ -81,17 +161,27 @@ export function App() {
   const loadFile = useCallback(
     async (file: File) => {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+      if (ext === 'zip') {
+        // Un projet complet : on passe par l'adaptation automatique.
+        if (!runner.adaptState || !ADAPT_ACTIVE.includes(runner.adaptState.phase)) runner.resetAdapt();
+        setAdaptFile(file);
+        setAdaptOpen(true);
+        return;
+      }
       const lang = langs.find((l) => l.extensions.includes(ext));
       if (!lang) {
         alert(`Extension .${ext} non reconnue. Langages pris en charge : ${langs.map((l) => l.extensions.join('/')).join(', ')}`);
         return;
       }
+      if (!confirmDiscard()) return;
       setCode(await file.text());
       setLanguage(lang.id);
       setMode('manual');
       setExampleId('');
+      setCurrent(null);
     },
-    [langs],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [langs, runner, dirty],
   );
 
   const run = useCallback(() => {
@@ -99,6 +189,23 @@ export function App() {
     runner.run(language, code, langInfo?.autoTrace ? mode : 'manual', true);
     setTab('console');
   }, [runner, language, code, mode, langInfo, vizEnabled]);
+
+  const openAdapted = (result: AdaptResult, runNow: boolean) => {
+    if (!confirmDiscard()) return;
+    setLanguage(result.language);
+    setMode('manual');
+    setCode(result.code);
+    setExampleId(result.projectId ? `p:${result.projectId}` : '');
+    setCurrent(result.projectId ? { id: result.projectId, title: result.title, code: result.code, language: result.language } : null);
+    refreshProjects();
+    setAdaptOpen(false);
+    if (runNow) {
+      if (!vizEnabled) setVizEnabled(true);
+      runner.run(result.language, result.code, 'manual', true);
+      setTab('console');
+    }
+  };
+  const adapting = !!runner.adaptState && ADAPT_ACTIVE.includes(runner.adaptState.phase);
 
   const toggleViz = () => {
     const next = !vizEnabled;
@@ -112,11 +219,14 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         if (!active) run();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void save();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [run, active]);
+  }, [run, active, save]);
 
   return (
     <div className="app">
@@ -140,8 +250,17 @@ export function App() {
           </select>
           <select value={exampleId} onChange={(e) => loadExample(e.target.value)} aria-label="Exemples" disabled={active}>
             <option value="" disabled>
-              Exemples…
+              {current ? current.title : 'Exemples…'}
             </option>
+            {projects.length > 0 && (
+              <optgroup label="Mes projets">
+                {projects.map((p) => (
+                  <option key={p.id} value={`p:${p.id}`}>
+                    {p.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {langs.map((l) => (
               <optgroup key={l.id} label={l.label}>
                 {EXAMPLES.filter((e) => e.language === l.id).map((e) => (
@@ -165,11 +284,31 @@ export function App() {
           <button className="btn" onClick={() => fileInput.current?.click()} disabled={active}>
             ⇪ Importer
           </button>
+          <button
+            className={dirty ? 'btn btn-save dirty' : 'btn btn-save'}
+            onClick={() => void save()}
+            disabled={saving || (!!current && !dirty)}
+            title={current ? `Enregistrer « ${current.title} » (Ctrl/⌘ + S)` : 'Enregistrer dans Mes projets (Ctrl/⌘ + S)'}
+          >
+            {saving ? 'Enregistrement…' : current && !dirty ? '✓ Enregistré' : '💾 Enregistrer'}
+          </button>
+          {current && (
+            <button className="btn icon-only" onClick={() => void removeProject()} disabled={active} title={`Supprimer le projet « ${current.title} »`} aria-label="Supprimer le projet">
+              🗑
+            </button>
+          )}
+          <button
+            className={adapting ? 'btn btn-adapt busy' : 'btn btn-adapt'}
+            onClick={() => setAdaptOpen(true)}
+            title="Importer un repo git ou un .zip : Claude l'adapte automatiquement pour AlgoViz"
+          >
+            {adapting ? '✨ Adaptation…' : '✨ Adapter un projet'}
+          </button>
           <input
             ref={fileInput}
             type="file"
             hidden
-            accept={langs.flatMap((l) => l.extensions.map((x) => '.' + x)).join(',')}
+            accept={[...langs.flatMap((l) => l.extensions.map((x) => '.' + x)), '.zip'].join(',')}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void loadFile(f);
@@ -231,7 +370,7 @@ export function App() {
         >
           <div className="editor-wrap">
             <Editor code={code} language={language} onChange={setCode} execLine={player.state.line} />
-            {dragOver && <div className="drop-hint">Déposez votre fichier source ici</div>}
+            {dragOver && <div className="drop-hint">Déposez un fichier source, ou un .zip à adapter avec Claude</div>}
           </div>
           <div className="bottom">
             <div className="tabs" role="tablist">
@@ -290,6 +429,18 @@ export function App() {
           </div>
         </section>
 
+        <AdaptDialog
+          open={adaptOpen}
+          connected={runner.connected}
+          initialFile={adaptFile}
+          state={runner.adaptState}
+          onStart={runner.adapt}
+          onCancel={runner.cancelAdapt}
+          onReset={runner.resetAdapt}
+          onClose={() => setAdaptOpen(false)}
+          onUse={openAdapted}
+        />
+
         <VizPanel
           player={player}
           vizEnabled={vizEnabled}
@@ -301,4 +452,8 @@ export function App() {
       </main>
     </div>
   );
+}
+
+function fetchJson(url: string, method: string, body: unknown): Promise<Response> {
+  return fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }

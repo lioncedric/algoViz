@@ -640,3 +640,224 @@ svg .edge-w {
     margin-left: 0;
   }
 }
+
+/* ---------- Adaptation par IA ---------- */
+.btn-adapt.busy {
+  border-color: var(--accent);
+  animation: pulse 1.6s infinite;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, #000 45%, transparent);
+}
+.modal {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.25);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.modal-intro {
+  margin: 0;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.field input,
+.field select {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 10px;
+  min-height: 34px;
+  max-width: none;
+}
+.field input:focus,
+.field select:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: var(--accent);
+}
+.field-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.field .link,
+.field-row .link,
+.notice .link {
+  font: inherit;
+  font-weight: 400;
+  font-size: 12px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+}
+.small {
+  font-size: 12.5px;
+  margin: 0;
+}
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  padding: 22px 14px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--surface-2);
+}
+.dropzone.drag,
+.dropzone:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.notice {
+  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+.notice p {
+  margin: 6px 0 0;
+}
+.notice-warn {
+  background: color-mix(in srgb, var(--series-4) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--series-4) 40%, var(--border));
+}
+.notice-error {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.notice-ok {
+  background: color-mix(in srgb, var(--series-3) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--series-3) 40%, var(--border));
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.step-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+}
+.steps li.done {
+  color: var(--text-secondary);
+}
+.steps li.done .step-dot {
+  background: var(--series-3);
+  border-color: var(--series-3);
+}
+.steps li.current {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.steps li.current .step-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  animation: pulse 1.2s infinite;
+}
+.adapt-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.phase-failed {
+  color: var(--danger);
+}
+.adapt-log {
+  height: 240px;
+  overflow: auto;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary);
+}
+.adapt-log .tool {
+  color: var(--text-muted);
+}
+.adapt-log .ok {
+  color: var(--series-3);
+  font-weight: 600;
+}
+.adapt-log .ko {
+  color: var(--danger);
+}
+@media (max-width: 520px) {
+  .adapt-log {
+    height: 180px;
+  }
+}
+
+/* ---------- Projets enregistrés ---------- */
+.btn-save.dirty {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.btn.icon-only {
+  padding: 5px 8px;
+}

@@ -7,6 +7,7 @@ import {
   emptyState,
   isVizEvent,
   PHASE_PREFIX,
+  REASONING_EFFORTS,
   VIZ_PREFIX,
   type ClientMessage,
   type Language,
@@ -16,6 +17,7 @@ import {
   type VizEvent,
   type VizState,
 } from '@algoviz/shared';
+import { Adaptation } from './adapt';
 import { docker, ensureImage, LIMITS, runArgs } from './docker';
 import { isLanguage, LANGUAGES } from './languages';
 
@@ -50,6 +52,7 @@ export class Session {
   private vizEnabled = true;
   private flushTimer: NodeJS.Timeout;
   private starting = false;
+  private adaptation: Adaptation | null = null;
 
   constructor(private ws: WebSocket) {
     this.flushTimer = setInterval(() => this.run && this.flush(this.run), FLUSH_MS);
@@ -64,6 +67,7 @@ export class Session {
     });
     ws.on('close', () => {
       clearInterval(this.flushTimer);
+      this.adaptation?.cancel();
       void this.stop();
     });
   }
@@ -97,6 +101,29 @@ export class Session {
           this.send({ type: 'events', events: [{ t: 'snapshot', state: this.run.state }] });
         }
         return;
+      case 'adapt':
+        return this.adapt(msg);
+      case 'adapt-cancel':
+        this.adaptation?.cancel();
+        return;
+    }
+  }
+
+  private async adapt(msg: Extract<ClientMessage, { type: 'adapt' }>) {
+    if (this.adaptation) return this.send({ type: 'adapt-status', phase: 'failed', detail: 'Une adaptation est déjà en cours.' });
+    const src = msg.source;
+    const valid =
+      (src?.kind === 'git' && typeof src.url === 'string' && src.url.length < 500) ||
+      (src?.kind === 'upload' && typeof src.id === 'string');
+    if (!valid) return this.send({ type: 'adapt-status', phase: 'failed', detail: 'Source invalide.' });
+    const model = typeof msg.model === 'string' && /^[\w.\[\]:-]{1,100}$/.test(msg.model) ? msg.model : null;
+    const effort = msg.effort && (REASONING_EFFORTS as readonly string[]).includes(msg.effort) ? msg.effort : null;
+    const adaptation = new Adaptation(src, model, effort, (m) => this.send(m));
+    this.adaptation = adaptation;
+    try {
+      await adaptation.run();
+    } finally {
+      if (this.adaptation === adaptation) this.adaptation = null;
     }
   }
 

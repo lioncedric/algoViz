@@ -17,9 +17,11 @@ export const LIMITS = {
   timeoutMs: Number(process.env.ALGOVIZ_TIMEOUT_MS ?? 10 * 60_000),
 };
 
-export function docker(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+/** `env` s'ajoute à l'environnement du client docker (pour `-e NOM` sans valeur : les secrets restent hors de la ligne de commande). */
+export function docker(args: string[], env?: Record<string, string>): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res) => {
-    execFile('docker', args, { maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const opts = { maxBuffer: 16 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) };
+    execFile('docker', args, opts, (err, stdout, stderr) => {
       const code = err ? (typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as NodeJS.ErrnoException).code) : 1) : 0;
       res({ code, stdout: String(stdout), stderr: String(stderr || (err && !stderr ? err.message : '')) });
     });
@@ -48,7 +50,11 @@ const building = new Map<string, Promise<string>>();
 
 /** Construit l'image du langage si elle n'existe pas encore. Retourne son tag. */
 export function ensureImage(lang: Language, onLog: (line: string) => void): Promise<string> {
-  const tag = imageTag(lang);
+  return ensureImageFromDir(imageTag(lang), join(RUNNERS_DIR, LANGUAGES[lang].runner), LANGUAGES[lang].label, onLog);
+}
+
+/** Construit l'image `tag` à partir du Dockerfile de `dir` si elle n'existe pas encore. */
+export function ensureImageFromDir(tag: string, dir: string, label: string, onLog: (line: string) => void): Promise<string> {
   const pending = building.get(tag);
   if (pending) {
     onLog(`Construction de l'image ${tag} déjà en cours…`);
@@ -57,9 +63,9 @@ export function ensureImage(lang: Language, onLog: (line: string) => void): Prom
   const p = (async () => {
     const exists = await docker(['image', 'inspect', '--format', '{{.Id}}', tag]);
     if (exists.code === 0) return tag;
-    onLog(`Première utilisation de ${LANGUAGES[lang].label} : construction de l'image ${tag} (peut prendre quelques minutes)…`);
+    onLog(`Première utilisation de ${label} : construction de l'image ${tag} (peut prendre quelques minutes)…`);
     await new Promise<void>((res, rej) => {
-      const child = spawn('docker', ['build', '--progress=plain', '-t', tag, join(RUNNERS_DIR, LANGUAGES[lang].runner)]);
+      const child = spawn('docker', ['build', '--progress=plain', '-t', tag, dir]);
       const forward = (buf: Buffer) => {
         for (const line of buf.toString().split('\n')) if (line.trim()) onLog(line);
       };
