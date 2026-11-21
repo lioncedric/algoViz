@@ -1,6 +1,81 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="72" alt="" />
+
 # AlgoViz
 
-Visualiseur d'algorithmes multi-langages. On colle ou importe son code (Python, C++, Go, Rust, JavaScript), il est exécuté dans un conteneur Docker isolé, et l'interface anime en temps réel ce que fait l'algorithme : tableaux, grilles, graphes, courbes de convergence, variables.
+**Regardez vos algorithmes travailler.**<br/>
+Écrivez ou importez du code en Python, C++, Go, Rust ou JavaScript : il s'exécute dans un conteneur Docker isolé et l'interface anime en direct ce qu'il fait.
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.82-000000?logo=rust&logoColor=white)
+![JavaScript](https://img.shields.io/badge/Node.js-22-5FA04E?logo=nodedotjs&logoColor=white)
+<br/>
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-isolé-2496ED?logo=docker&logoColor=white)
+![Claude](https://img.shields.io/badge/Claude_Code-adaptation_auto-D97757?logo=anthropic&logoColor=white)
+![Licence MIT](https://img.shields.io/badge/licence-MIT-green)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
+  <img src="docs/images/hero-light.png" alt="AlgoViz : l'éditeur à gauche, le tri rapide animé à droite avec le pivot, les pointeurs i et j et les cases déjà triées" />
+</picture>
+
+## Pourquoi AlgoViz
+
+- 🎞️ **Tout est relisible.** Chaque événement est enregistré : relecture au ralenti, pas à pas, retour en arrière avec la frise, ou suivi en direct.
+- 🧩 **Cinq vues prêtes à l'emploi.** Tableaux en barres, grilles, graphes, courbes de convergence et variables, avec une légende des états (comparé, échangé, trié, visité…).
+- 🌍 **Cinq langages, un seul protocole.** Une ligne `@@VIZ@@{…}` sur stdout suffit ; une petite bibliothèque `viz` par langage s'en charge.
+- 🔍 **Auto-trace en Python.** Aucune modification du code : les listes deviennent des barres, les matrices des grilles, la ligne courante est surlignée.
+- ✨ **N'importe quel repo, adapté par Claude.** Collez une URL git ou déposez un `.zip` : Claude Code réécrit le projet pour AlgoViz, le teste et le corrige tout seul.
+- 🔒 **Exécution isolée.** Conteneurs jetables sans réseau, sans privilèges, avec limites de mémoire, de CPU et de temps.
+
+<div align="center">
+  <img src="docs/images/quicksort.gif" width="720" alt="Animation du tri rapide : partitions successives autour du pivot jusqu'au tableau trié" />
+</div>
+
+## Galerie
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/view-bfs.png" alt="Parcours en largeur dans un labyrinthe" /><br/><sub><b>Grille</b> · BFS dans un labyrinthe : distance au départ de chaque case visitée.</sub></td>
+    <td width="50%"><img src="docs/images/view-dijkstra.png" alt="Algorithme de Dijkstra sur un graphe pondéré" /><br/><sub><b>Graphe</b> · Dijkstra : nœuds fixés, nœud actif et distances provisoires.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/view-newton.png" alt="Courbes de convergence de Newton et de la dichotomie" /><br/><sub><b>Courbes</b> · Newton contre dichotomie : log de l'erreur à chaque itération.</sub></td>
+    <td><img src="docs/images/view-levenshtein.png" alt="Table de programmation dynamique de la distance d'édition" /><br/><sub><b>Programmation dynamique</b> · distance d'édition, la table se remplit case par case.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/view-life.png" alt="Jeu de la vie de Conway en C++" /><br/><sub><b>C++</b> · le jeu de la vie, génération après génération.</sub></td>
+    <td><img src="docs/images/view-square.png" alt="Pavage optimal d'une grille par 17 carrés" /><br/><sub><b>Projet importé et adapté par Claude</b> · pavage d'une grille par le moins de carrés possible (borne inférieure, glouton, branch &amp; bound).</sub></td>
+  </tr>
+</table>
+
+## Instrumenter son code
+
+Le programme garde sa logique et signale simplement ce qui compte. Ce tri par insertion s'anime tel quel :
+
+```python
+import viz
+
+a = [5, 2, 9, 1, 7, 3]
+viz.array("a", a, label="Tri par insertion")
+for i in range(1, len(a)):
+    j = i
+    while j > 0 and a[j - 1] > a[j]:
+        viz.compare("a", j - 1, j)
+        a[j - 1], a[j] = a[j], a[j - 1]
+        viz.swap("a", j - 1, j)
+        j -= 1
+    viz.mark("a", list(range(i + 1)), "sorted")
+```
+
+L'onglet **API viz** de l'interface liste toutes les fonctions, dans les cinq langages.
 
 ## Démarrage
 
@@ -18,11 +93,15 @@ En production : `npm run build && npm start`. Le backend sert alors aussi le fro
 
 ## Principe
 
-```
-Navigateur (React)  ──WebSocket──  Backend (Node/TS)  ──docker run -i──  Conteneur (langage + lib viz)
-   éditeur, lecteur                 build des images,                    compile + exécute le code,
-   d'événements, vues               relais des événements,               émet des lignes @@VIZ@@{json}
-                                    pause/stop, instantanés
+```mermaid
+flowchart LR
+    UI["Navigateur (React)<br/>éditeur, lecteur d'événements, vues"]
+    API["Backend (Node / TypeScript)<br/>build des images, relais des événements,<br/>pause / arrêt, instantanés"]
+    RUN["Conteneur du langage + lib viz<br/>compile et exécute le code,<br/>émet des lignes @@VIZ@@{json}"]
+    AD["Conteneur Claude Code<br/>adapte un repo importé"]
+    UI <-- WebSocket --> API
+    API -- "docker run -i (sans réseau)" --> RUN
+    API -. "✨ Adapter un projet" .-> AD
 ```
 
 Le point clé, c'est **le protocole**. Le programme écrit sur stdout des lignes `@@VIZ@@{"t":"swap","id":"a","i":0,"j":3}`. Tout le reste de stdout s'affiche dans la console. Une petite bibliothèque `viz` par langage (`runners/<lang>/`) émet ces lignes. Ajouter un langage revient donc à écrire un Dockerfile et ~100 lignes de bibliothèque.
@@ -33,6 +112,8 @@ Deux façons de visualiser :
 - **Auto-trace** (Python) : aucune modification du code. `sys.settrace` inspecte les variables à chaque ligne. Les listes de nombres deviennent des barres, les listes de listes des grilles, les scalaires des variables, et la ligne courante est surlignée.
 
 ## Adapter un projet avec Claude
+
+<p align="center"><img src="docs/images/adapt-dialog.png" width="560" alt="Dialogue d'adaptation : URL du repo, choix du modèle et de l'effort" /></p>
 
 Le bouton **✨ Adapter un projet** importe un repo git (`https://…`, `git@hôte:chemin` ou `owner/repo`) ou une archive `.zip`, et Claude le réécrit automatiquement en programme AlgoViz : un seul fichier, une entrée d'exemple intégrée, des appels `viz` sur les étapes intéressantes. Déposer un `.zip` sur l'éditeur ouvre aussi ce dialogue.
 
@@ -103,3 +184,7 @@ runners/   un dossier par langage : Dockerfile, run.sh, bibliothèque viz
 - Nouvelles vues : arbres (tas, ABR), piles d'appels récursifs, nuages de points 2D (k-means), matrices creuses.
 - Entrées utilisateur (stdin), plusieurs fichiers, dépendances (pip/cargo) dans des images dédiées.
 - Partage d'une exécution par lien (les événements sont déjà sérialisables).
+
+## Licence
+
+[MIT](LICENSE) : utilisation, modification et redistribution libres, y compris commerciales, à condition de conserver la notice de copyright.

@@ -2,6 +2,7 @@
   "name": "algoviz",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Visualiseur d'algorithmes multi-langages exécutés dans Docker",
   "workspaces": ["shared", "backend", "frontend"],
   "scripts": {
