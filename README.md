@@ -1,1 +1,78 @@
-# celib
+# AlgoViz
+
+Visualiseur d'algorithmes multi-langages. On colle ou importe son code (Python, C++, Go, Rust, JavaScript), il est exécuté dans un conteneur Docker isolé, et l'interface anime en temps réel ce que fait l'algorithme : tableaux, grilles, graphes, courbes de convergence, variables.
+
+## Démarrage
+
+Prérequis : Node.js ≥ 20 et Docker (Docker Desktop lancé).
+
+```bash
+npm install
+npm run build:runners   # optionnel : pré-construit les 5 images (sinon construites au 1er lancement)
+npm run dev             # backend :3001 + frontend :5173
+```
+
+Ouvrir http://localhost:5173. `Ctrl/⌘ + Entrée` lance l'exécution.
+
+En production : `npm run build && npm start`. Le backend sert alors aussi le frontend sur :3001.
+
+## Principe
+
+```
+Navigateur (React)  ──WebSocket──  Backend (Node/TS)  ──docker run -i──  Conteneur (langage + lib viz)
+   éditeur, lecteur                 build des images,                    compile + exécute le code,
+   d'événements, vues               relais des événements,               émet des lignes @@VIZ@@{json}
+                                    pause/stop, instantanés
+```
+
+Le point clé, c'est **le protocole**. Le programme écrit sur stdout des lignes `@@VIZ@@{"t":"swap","id":"a","i":0,"j":3}`. Tout le reste de stdout s'affiche dans la console. Une petite bibliothèque `viz` par langage (`runners/<lang>/`) émet ces lignes. Ajouter un langage revient donc à écrire un Dockerfile et ~100 lignes de bibliothèque.
+
+Deux façons de visualiser :
+
+- **Instrumenté** (tous les langages) : le code appelle `viz.array`, `viz.swap`, `viz.compare`, `viz.graph`, `viz.point`… C'est la voie la plus expressive : le mathématicien choisit ce qui est intéressant à montrer. L'onglet « API viz » de l'interface liste toutes les fonctions.
+- **Auto-trace** (Python) : aucune modification du code. `sys.settrace` inspecte les variables à chaque ligne. Les listes de nombres deviennent des barres, les listes de listes des grilles, les scalaires des variables, et la ligne courante est surlignée.
+
+## Contrôles
+
+| Contrôle | Effet |
+|---|---|
+| **Suspendre / Reprendre** | `docker pause` : le processus est réellement gelé (cgroup freezer). |
+| **Arrêter** | `docker kill`. |
+| **Masquer / Afficher la visu** | Le backend cesse d'envoyer les événements, mais l'algorithme continue. À la réactivation, il envoie un instantané de l'état courant. |
+| **Lecture ⏮ ◀ ⏸ ▶︎\| / Vitesse / Direct** | Tous les événements sont enregistrés : on peut relire au ralenti (1 à 5000 év./s), pas à pas, revenir en arrière avec la frise, ou suivre en direct. |
+
+### Performances
+
+- La plupart des algorithmes finissent en quelques millisecondes. L'interface les **relit** donc au ralenti par défaut (20 év./s) plutôt que de ralentir le programme.
+- Débit mesuré : ~55 000 événements/s transmis en direct depuis Python.
+- Au-delà de 300 000 événements par exécution, ou si le navigateur ne suit plus, le backend passe en **instantanés périodiques** (4/s). Il maintient lui-même l'état grâce au reducer partagé (`shared/`).
+- Le coût d'instrumentation est d'une écriture sur stdout par événement (mise en tampon en C++ et en Python).
+
+## Isolation
+
+Chaque exécution tourne dans un conteneur jetable :
+- `--network none`, 1 Go de RAM, 1 CPU, 256 processus max ;
+- `--cap-drop ALL`, `no-new-privileges`, utilisateur non-root, `/tmp` en tmpfs ;
+- 10 min max par défaut.
+
+Le code est transmis par stdin (pas de montage de fichiers). Les limites se règlent par variables d'environnement : `ALGOVIZ_MEMORY`, `ALGOVIZ_CPUS`, `ALGOVIZ_PIDS`, `ALGOVIZ_TIMEOUT_MS`, `ALGOVIZ_MAX_EVENTS`.
+
+> Pour un service public multi-utilisateurs, ajouter un runtime renforcé (gVisor `--runtime=runsc`, Kata, Firecracker), une file d'attente, de l'authentification et des quotas.
+
+Les images sont étiquetées par un hash du dossier `runners/<lang>/` : modifier une bibliothèque `viz` ou un Dockerfile reconstruit l'image automatiquement au lancement suivant.
+
+## Arborescence
+
+```
+shared/    protocole (types des événements) + reducer, utilisés par le backend ET le frontend
+backend/   serveur Express + WebSocket, pilotage de Docker (src/session.ts, src/docker.ts)
+frontend/  React + Vite + CodeMirror ; player.ts (relecture), components/ (vues)
+runners/   un dossier par langage : Dockerfile, run.sh, bibliothèque viz
+```
+
+## Pistes d'évolution
+
+- Auto-trace pour les autres langages via les débogueurs (DAP : gdb/lldb pour C++/Rust, delve pour Go). C'est plus lourd mais ça évite toute instrumentation.
+- Nouvelles vues : arbres (tas, ABR), piles d'appels récursifs, nuages de points 2D (k-means), matrices creuses.
+- Entrées utilisateur (stdin), plusieurs fichiers, dépendances (pip/cargo) dans des images dédiées.
+- Partage d'une exécution par lien (les événements sont déjà sérialisables).
