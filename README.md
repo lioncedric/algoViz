@@ -7,6 +7,7 @@
 **Regardez vos algorithmes travailler.**<br/>
 Écrivez ou importez du code en Python, C++, Go, Rust ou JavaScript : il s'exécute dans un conteneur Docker isolé et l'interface anime en direct ce qu'il fait.
 
+[![CI](https://github.com/lioncedric/algoViz/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lioncedric/algoViz/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
