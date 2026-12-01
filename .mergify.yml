@@ -1,0 +1,9 @@
+# Mise en file d'une PR : commenter « @mergifyio queue ».
+queue_rules:
+  - name: default
+    queue_conditions:
+      - base = main
+      - check-success = ci
+    merge_conditions:
+      - check-success = ci
+    merge_method: squash
