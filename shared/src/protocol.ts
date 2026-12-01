@@ -209,3 +209,6 @@ export interface LanguageInfo {
   extensions: string[];
   autoTrace: boolean;
 }
+
+// Erreur de type volontaire : la CI doit échouer.
+export const mergifyTest: number = 'pas un nombre';
